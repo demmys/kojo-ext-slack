@@ -46,11 +46,14 @@ type pushEvent struct {
 	UserID  string `json:"userId"`
 	Command string `json:"command"`
 
-	// handoff_activate, handoff_wait_source, handoff_release
+	// handoff_activate, handoff_wait_source, handoff_release, thread_spawn
 	RequestID      string `json:"requestId"`
 	ReservationID  string `json:"reservationId"`
 	Prompt         string `json:"prompt"`
 	ExpectedHolder string `json:"expectedHolder"`
+
+	// thread_spawn
+	Title string `json:"title"`
 }
 
 // eventSession is one registration of a keyed background handler: the
@@ -68,7 +71,8 @@ type eventSession struct {
 
 // RegisterKeyedBackgroundHandler makes h the surface for everything kojo
 // pushes for this agent's Slack sessions: background turns, abandoned-task
-// notices, goal resumes (if h can resume goals) and handoff requests. kojo
+// notices, goal resumes (if h can resume goals), handoff requests and
+// thread spawns (if h can spawn threads). kojo
 // treats the agent as having such a surface exactly while the events stream
 // is connected, so the stream is opened here and reconnected until the
 // returned func is called.
@@ -229,6 +233,11 @@ func (s *eventSession) dispatch(evt pushEvent, turns map[string]chan<- agent.Cha
 	case "handoff_wait_source":
 		go func() {
 			c.ackHandoff(s.ctx, evt.RequestID, c.waitReservationSource(s.ctx, evt.ReservationID))
+		}()
+	case "thread_spawn":
+		go func() {
+			result, err := c.spawnThread(s, evt)
+			c.ackHandoffResult(s.ctx, evt.RequestID, result, err)
 		}()
 	case "handoff_release":
 		// kojo will not activate this slot. There is nothing to do with it

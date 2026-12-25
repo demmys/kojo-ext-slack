@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -87,14 +88,23 @@ func (c *Client) waitReservationSource(ctx context.Context, id string) error {
 
 // ackHandoff answers a handoff_activate or handoff_wait_source request.
 func (c *Client) ackHandoff(ctx context.Context, requestID string, result error) {
+	c.ackHandoffResult(ctx, requestID, nil, result)
+}
+
+// ackHandoffResult answers a request on the events stream with a result
+// (on success) or an error.
+func (c *Client) ackHandoffResult(ctx context.Context, requestID string, result json.RawMessage, failure error) {
 	body := struct {
-		RequestID string `json:"requestId"`
-		Error     string `json:"error,omitempty"`
+		RequestID string          `json:"requestId"`
+		Error     string          `json:"error,omitempty"`
+		Result    json.RawMessage `json:"result,omitempty"`
 	}{RequestID: requestID}
-	if result != nil {
+	if failure != nil {
 		// kojo refuses an acknowledgement whose error is longer than this,
 		// and a refused refusal would leave the handoff waiting for nothing.
-		body.Error = strings.ToValidUTF8(truncate(result.Error(), ackErrorLimit), "")
+		body.Error = strings.ToValidUTF8(truncate(failure.Error(), ackErrorLimit), "")
+	} else {
+		body.Result = result
 	}
 	ackCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
